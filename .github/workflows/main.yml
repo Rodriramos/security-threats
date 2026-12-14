@@ -1,19 +1,41 @@
-name: Scan code with Snyk
+name: Scan dependencies with Snyk and archive source
 on: push
+
+permissions:
+  contents: read
+  security-events: write
+
 jobs:
   security:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@master
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
       - name: Run Snyk to check for vulnerabilities
         uses: snyk/actions/node@master
-        continue-on-error: true # To make sure that SARIF upload gets called
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         with:
           command: test
-          args: --sarif-file-output=snyk.sarif --all-projects
+          args: --sarif-file-output=snyk.sarif --all-projects --fail-fast
+
       - name: Upload result to GitHub Code Scanning
-        uses: github/codeql-action/upload-sarif@v2
+        if: always() && hashFiles('snyk.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: snyk.sarif
+
+      - name: Archive source code
+        if: success()
+        run: git archive --format=zip --output=release.zip HEAD -- . ':(exclude)node_modules' ':(exclude)snyk.sarif'
+
+      - name: Upload release.zip
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          path: release.zip
+          archive: false
+          if-no-files-found: error
